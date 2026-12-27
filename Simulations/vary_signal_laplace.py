@@ -180,6 +180,7 @@ def randomized_inference(reg_tree, sd_y, y, mu, noise_sd=1,
 
 def vary_signal_sim(n=50, p=5, sd_y_list=[1, 2, 5, 10], noise_sd=1,
                     start=0, end=100, level=0.1, path=None):
+    """Use sample SDs for inference; SD(Y) labels the true noise-level grid."""
     oper_char = {}
     oper_char["Coverage Rate"] = []
     oper_char["Length"] = []
@@ -203,15 +204,18 @@ def vary_signal_sim(n=50, p=5, sd_y_list=[1, 2, 5, 10], noise_sd=1,
             mu = b * ((X[:, 0] <= 0) * (1 + a * (X[:, 1] > 0) + (X[:, 2] * X[:, 1] <= 0)))
             y = mu + np.random.laplace(0, sd_y/np.sqrt(2), n)
             y_test = generate_test(mu, sd_y)
+            sd_hat = float(np.std(y, ddof=1))
+            if not np.isfinite(sd_hat) or sd_hat <= 0:
+                raise ValueError(f"Invalid working SD for replication {i}, sd_y={sd_y}")
 
             # Create and train the regression tree
             reg_tree = RegressionTree(min_samples_split=50, max_depth=3,
                                       min_proportion=0., min_bucket=20)
-            reg_tree.fit(X, y, sd=noise_sd * sd_y)
+            reg_tree.fit(X, y, sd=noise_sd * sd_hat)
 
             # RRT Inference
             coverage_i, lengths_i = randomized_inference(reg_tree=reg_tree,
-                                                         y=y, sd_y=sd_y, mu=mu,
+                                                         y=y, sd_y=sd_hat, mu=mu,
                                                          level=level,
                                                          noise_sd=noise_sd,
                                                          reduced_dim=None, prop=0.2)
@@ -228,7 +232,7 @@ def vary_signal_sim(n=50, p=5, sd_y_list=[1, 2, 5, 10], noise_sd=1,
 
             # Tree value & naive inference & prediction
             (coverage_treeval, avg_len_treeval,
-             pred_test_treeval) = tree_values_inference(X, y, mu, sd_y=sd_y,
+             pred_test_treeval) = tree_values_inference(X, y, mu, sd_y=sd_hat,
                                                         X_test=X, max_depth=3)
             MSE_test_treeval = (np.mean((y_test - pred_test_treeval) ** 2))
 
@@ -241,7 +245,7 @@ def vary_signal_sim(n=50, p=5, sd_y_list=[1, 2, 5, 10], noise_sd=1,
             # oper_char["b"].append(b)
 
             # UV decomposition
-            coverage_UV, len_UV, pred_UV = UV_decomposition(X, y, mu, sd_y, X_test=X,
+            coverage_UV, len_UV, pred_UV = UV_decomposition(X, y, mu, sd_hat, X_test=X,
                                                             min_prop=0., max_depth=3,
                                                             min_sample=50, min_bucket=20,
                                                             gamma=0.05)
